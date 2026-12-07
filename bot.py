@@ -1001,6 +1001,11 @@ async def handle_message(msg):
     if log_ch and msg.channel.id == log_ch.id:
         return
 
+    # Channels the owner wants the bot completely silent in: no reply, no
+    # ticket pointer, no CMD line, no anti-spam action.
+    if str(msg.channel.id) in [str(x) for x in (CFG.get("silent_channel_ids") or [])]:
+        return
+
     # Anti-spam never touches exempt members, but FAQ answers are for everyone.
     if not is_exempt(msg.author):
         kind = violation_of(msg)
