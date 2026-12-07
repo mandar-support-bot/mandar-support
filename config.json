@@ -353,5 +353,8 @@
   },
   "cmd_only_channel_id": "929389338473668668",
   "cmd_only_reply": "اسال ف الشات مش هنا (ممنوع هنا اوامر ديسكورد فقط)",
-  "cmd_only_cooldown_seconds": 240
+  "cmd_only_cooldown_seconds": 240,
+  "silent_channel_ids": [
+    "1538411999564931222"
+  ]
 }
