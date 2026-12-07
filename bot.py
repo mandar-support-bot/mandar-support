@@ -916,6 +916,32 @@ async def handle_faq(msg, text_n):
 # ---------------------------------------------------------------------------
 CMD_TOOL_COOLDOWN = {}      # channel id -> last time the tool was sent
 
+CMD_ONLY_COOLDOWN = {}      # (guild id, member id) -> last time the line was sent
+
+
+def cmd_only_channel(guild):
+    """The Discord-commands-only channel: a question there gets one line."""
+    cid = str(CFG.get("cmd_only_channel_id") or "")
+    if not cid:
+        return None
+    for ch in guild.text_channels:
+        if str(ch.id) == cid:
+            return ch
+    return None
+
+
+async def reply_cmd_only(msg):
+    """Answer in the commands-only channel with his exact line, throttled per
+    member so the channel does not get spammed."""
+    now = time.time()
+    key = (msg.guild.id, msg.author.id)
+    if now - CMD_ONLY_COOLDOWN.get(key, 0) < CFG.get("cmd_only_cooldown_seconds", 240):
+        return True
+    CMD_ONLY_COOLDOWN[key] = now
+    await msg.reply(CFG["cmd_only_reply"])
+    return True
+
+
 MODELS_RE = re.compile(r"(موديل|مودل|models?|sm-x930|smx930)", re.IGNORECASE)
 
 
@@ -985,6 +1011,12 @@ async def handle_message(msg):
                 return
             await punish(msg, kind)
             return
+
+    # The commands-only channel is for Discord commands: any question there
+    # gets his one line instead of the normal FAQ answer.
+    cmd_ch = cmd_only_channel(msg.guild)
+    if cmd_ch is not None and msg.channel.id == cmd_ch.id:
+        return await reply_cmd_only(msg)
 
     # Ticket channels belong to the owner: the bot stays fully silent there
     # (no FAQ replies, no acknowledgements, no owner pings, no routing).
