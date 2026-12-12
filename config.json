@@ -310,6 +310,7 @@
   },
   "cmd_quality": {
     "file": "PUBG_120FPS_ALL_IN_ONE.bat",
+    "public_cooldown_seconds": 21600,
     "keywords": [
       "cmd",
       "سي ام دي",
