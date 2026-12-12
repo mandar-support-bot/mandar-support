@@ -183,6 +183,7 @@ class Dialogs:
 DIALOGS = Dialogs(ttl_seconds=CFG["dialog"]["state_ttl_seconds"])
 OWNER_CACHE = {}          # guild_id -> discord.Member or None
 ROUTE_COOLDOWN = {}       # user_id -> last routed timestamp
+CMD_PUBLIC_COOLDOWN = {}  # user_id -> last public CMD pointer
 REPEAT_TRACK = {}         # (guild, user) -> {intent, tokens, count, expires}
 
 
@@ -340,6 +341,15 @@ def _is_image(attachment):
     if ctype.startswith("image/"):
         return True
     return (attachment.filename or "").lower().endswith(_IMAGE_EXTS)
+
+
+_MENTION_STRIP_RE = re.compile(r"<@[!&]?\d+>|<#\d+>|<a?:[A-Za-z0-9_]+:\d+>")
+
+
+def has_words(content):
+    """True when a message carries real text, not just mentions or emoji."""
+    text = _MENTION_STRIP_RE.sub(" ", content or "")
+    return bool(re.sub(r"[\W_]+", "", text, flags=re.UNICODE))
 
 
 # ---------------------------------------------------------------------------
@@ -828,8 +838,14 @@ async def handle_faq(msg, text_n):
     faq = CFG["faq"]
 
     # The CMD quality tool is never sent in public: point to a ticket instead.
+    # One pointer per member per window (default 6h), so the same line can
+    # never land twice in a row.
     if quality_requested(text_n, public=True):
-        await msg.reply(fmt(CFG["cmd_quality"]["public_reply"], guild=msg.guild))
+        now = time.time()
+        window = CFG["cmd_quality"].get("public_cooldown_seconds", 21600)
+        if now - CMD_PUBLIC_COOLDOWN.get(msg.author.id, 0) >= window:
+            CMD_PUBLIC_COOLDOWN[msg.author.id] = now
+            await msg.reply(fmt(CFG["cmd_quality"]["public_reply"], guild=msg.guild))
         return True
 
     intent = None
@@ -1016,6 +1032,11 @@ async def handle_message(msg):
                 return
             await punish(msg, kind)
             return
+
+    # A picture with no words is not a question: stay silent instead of firing
+    # a canned answer at it. Mid-dialog screenshots still continue the dialog.
+    if msg.attachments and not has_words(msg.content) and DIALOGS.get(msg) is None:
+        return
 
     # The commands-only channel is for Discord commands: any question there
     # gets his one line instead of the normal FAQ answer.
