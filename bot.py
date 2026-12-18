@@ -946,9 +946,38 @@ def cmd_only_channel(guild):
     return None
 
 
+CMD_QUESTION_WORDS = [norm(w) for w in (
+    "ازاي", "ازاى", "كيف", "ليه", "ليش", "لماذا", "ايه", "ايش", "فين", "وين",
+    "امتي", "امتى", "متى", "هل", "ممكن", "ينفع", "كام", "كم", "مين",
+    "how", "what", "where", "when", "why", "which", "who", "can",
+)]
+
+_CMD_PREFIXES = "!./$>#&~+-"
+_CMD_MIN_CHARS = 6
+
+
+def cmd_channel_question(raw, text_n):
+    """True only for a real question posted in the commands-only channel.
+
+    The channel is for Discord commands, so the bot only speaks when someone
+    is actually asking something. Short messages, single letters, bare words,
+    the CMD tool command and any bot command are not questions: they get no
+    reply at all."""
+    raw_s = (raw or "").strip()
+    if not raw_s or not has_words(raw_s):
+        return False
+    if raw_s[0] in _CMD_PREFIXES:
+        return False
+    if len(re.sub(r"\s+", "", raw_s)) < _CMD_MIN_CHARS:
+        return False
+    if "?" in raw_s or "؟" in raw_s:
+        return True
+    return any(contains_word(text_n, w) for w in CMD_QUESTION_WORDS)
+
+
 async def reply_cmd_only(msg):
-    """Answer in the commands-only channel with his exact line, throttled per
-    member so the channel does not get spammed."""
+    """Answer a real question in the commands-only channel with his exact line,
+    throttled per member so the channel does not get spammed."""
     now = time.time()
     key = (msg.guild.id, msg.author.id)
     if now - CMD_ONLY_COOLDOWN.get(key, 0) < CFG.get("cmd_only_cooldown_seconds", 240):
@@ -1038,11 +1067,13 @@ async def handle_message(msg):
     if msg.attachments and not has_words(msg.content) and DIALOGS.get(msg) is None:
         return
 
-    # The commands-only channel is for Discord commands: any question there
-    # gets his one line instead of the normal FAQ answer.
+    # The commands-only channel is for Discord commands: only a real question
+    # gets his one line, everything else there stays unanswered.
     cmd_ch = cmd_only_channel(msg.guild)
     if cmd_ch is not None and msg.channel.id == cmd_ch.id:
-        return await reply_cmd_only(msg)
+        if cmd_channel_question(msg.content, norm(msg.content)):
+            return await reply_cmd_only(msg)
+        return
 
     # Ticket channels belong to the owner: the bot stays fully silent there
     # (no FAQ replies, no acknowledgements, no owner pings, no routing).
