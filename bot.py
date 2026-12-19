@@ -952,6 +952,14 @@ CMD_QUESTION_WORDS = [norm(w) for w in (
     "how", "what", "where", "when", "why", "which", "who", "can",
 )]
 
+CMD_REQUEST_WORDS = [norm(w) for w in (
+    "عايز", "عاوز", "عايزه", "عاوزه", "عاوزة", "محتاج", "محتاجه", "محتاجة",
+    "اريد", "عاوزين", "ابغى", "ابي", "عطيني", "اديني", "هات", "ابعت",
+    "بعتلي", "بليز", "لو سمحت", "ممكن تديني",
+    "aaziz", "ayez", "3ayez", "3awez", "awez", "a3yez", "3ayz", "m7tag",
+    "mhtag", "please",
+)]
+
 _CMD_PREFIXES = "!./$>#&~+-"
 _CMD_MIN_CHARS = 6
 
@@ -973,6 +981,31 @@ def cmd_channel_question(raw, text_n):
     if "?" in raw_s or "؟" in raw_s:
         return True
     return any(contains_word(text_n, w) for w in CMD_QUESTION_WORDS)
+
+
+def cmd_channel_request(raw, text_n):
+    """True when the message asks for something (the tool, the cmd, a file).
+
+    Requests are not questions: they get their own short line instead of the
+    question pointer."""
+    raw_s = (raw or "").strip()
+    if not raw_s or not has_words(raw_s):
+        return False
+    if raw_s[0] in _CMD_PREFIXES:
+        return False
+    return any(contains_word(text_n, w) for w in CMD_REQUEST_WORDS)
+
+
+async def reply_cmd_request(msg):
+    """Answer a request in the commands-only channel: not allowed here, ask in
+    the chat. Same per-member throttle as the question pointer."""
+    now = time.time()
+    key = (msg.guild.id, msg.author.id)
+    if now - CMD_ONLY_COOLDOWN.get(key, 0) < CFG.get("cmd_only_cooldown_seconds", 240):
+        return True
+    CMD_ONLY_COOLDOWN[key] = now
+    await msg.reply(CFG["cmd_request_reply"])
+    return True
 
 
 async def reply_cmd_only(msg):
@@ -1073,6 +1106,8 @@ async def handle_message(msg):
     if cmd_ch is not None and msg.channel.id == cmd_ch.id:
         if cmd_channel_question(msg.content, norm(msg.content)):
             return await reply_cmd_only(msg)
+        if cmd_channel_request(msg.content, norm(msg.content)):
+            return await reply_cmd_request(msg)
         return
 
     # Ticket channels belong to the owner: the bot stays fully silent there
